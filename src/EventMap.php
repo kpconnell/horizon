@@ -56,6 +56,7 @@ trait EventMap
             Listeners\TrimMonitoredJobs::class,
             Listeners\ExpireSupervisors::class,
             Listeners\MonitorMasterSupervisorMemory::class,
+            Listeners\MarkOrphanedJobs::class,
         ],
 
         Events\SupervisorLooped::class => [

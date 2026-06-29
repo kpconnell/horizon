@@ -4,6 +4,7 @@ namespace Laravel\Horizon\Tests\Feature;
 
 use Exception;
 use Laravel\Horizon\Contracts\JobRepository;
+use Laravel\Horizon\Horizon;
 use Laravel\Horizon\JobPayload;
 use Laravel\Horizon\Tests\IntegrationTest;
 use Throwable;
@@ -136,5 +137,85 @@ class RedisJobRepositoryTest extends IntegrationTest
 
         $this->assertSame('pending', $job->status);
         $this->assertSame('0', $job->delay);
+    }
+
+    public function test_it_stamps_the_owning_worker_on_reserved_jobs()
+    {
+        $repository = $this->app->make(JobRepository::class);
+        $payload = new JobPayload(json_encode(['id' => 1, 'displayName' => 'foo']));
+
+        Horizon::$currentSupervisor = 'horizon-host:supervisor-1';
+
+        try {
+            $repository->pushed('redis', 'default', $payload);
+            $repository->reserved('redis', 'default', $payload, 'worker-id-123');
+        } finally {
+            Horizon::$currentSupervisor = null;
+        }
+
+        $job = $repository->getJobs([1])[0];
+
+        $this->assertSame('reserved', $job->status);
+        $this->assertSame('worker-id-123', $job->worker);
+        $this->assertSame('horizon-host:supervisor-1', $job->reserved_by);
+        $this->assertSame((string) getmypid(), $job->worker_pid);
+    }
+
+    public function test_it_does_not_stamp_an_owner_when_no_worker_is_given()
+    {
+        $repository = $this->app->make(JobRepository::class);
+        $payload = new JobPayload(json_encode(['id' => 1, 'displayName' => 'foo']));
+
+        $repository->pushed('redis', 'default', $payload);
+        $repository->reserved('redis', 'default', $payload);
+
+        $job = $repository->getJobs([1])[0];
+
+        $this->assertSame('reserved', $job->status);
+        $this->assertEmpty($job->worker);
+        $this->assertEmpty($job->reserved_by);
+    }
+
+    public function test_it_clears_the_owning_worker_when_a_job_is_released()
+    {
+        $repository = $this->app->make(JobRepository::class);
+        $payload = new JobPayload(json_encode(['id' => 1, 'displayName' => 'foo']));
+
+        Horizon::$currentSupervisor = 'horizon-host:supervisor-1';
+
+        try {
+            $repository->pushed('redis', 'default', $payload);
+            $repository->reserved('redis', 'default', $payload, 'worker-id-123');
+            $repository->released('redis', 'default', $payload, 60);
+        } finally {
+            Horizon::$currentSupervisor = null;
+        }
+
+        $job = $repository->getJobs([1])[0];
+
+        $this->assertSame('pending', $job->status);
+        $this->assertSame('', $job->worker);
+        $this->assertSame('', $job->reserved_by);
+    }
+
+    public function test_it_clears_the_owning_worker_when_a_job_is_migrated()
+    {
+        $repository = $this->app->make(JobRepository::class);
+        $payload = new JobPayload(json_encode(['id' => 1, 'displayName' => 'foo']));
+
+        Horizon::$currentSupervisor = 'horizon-host:supervisor-1';
+
+        try {
+            $repository->pushed('redis', 'default', $payload);
+            $repository->reserved('redis', 'default', $payload, 'worker-id-123');
+            $repository->migrated('redis', 'default', collect([$payload]));
+        } finally {
+            Horizon::$currentSupervisor = null;
+        }
+
+        $job = $repository->getJobs([1])[0];
+
+        $this->assertSame('pending', $job->status);
+        $this->assertSame('', $job->worker);
     }
 }

@@ -4,6 +4,7 @@ namespace Laravel\Horizon;
 
 use Carbon\CarbonImmutable;
 use Closure;
+use Illuminate\Support\Str;
 use Laravel\Horizon\Events\UnableToLaunchProcess;
 use Laravel\Horizon\Events\WorkerProcessRestarting;
 use Symfony\Component\Process\Exception\ExceptionInterface;
@@ -32,6 +33,19 @@ class WorkerProcess
     public $restartAgainAt;
 
     /**
+     * The unique identifier for the current incarnation of this worker process.
+     *
+     * Regenerated on every (re)launch so it is never reused after a crash or
+     * restart. It is passed to the worker via the HORIZON_WORKER_ID environment
+     * variable and stamped onto reserved jobs, so a job whose worker has died
+     * can be detected once this identifier disappears from the supervisor's
+     * published set of live workers.
+     *
+     * @var string|null
+     */
+    public $id;
+
+    /**
      * Create a new worker process instance.
      *
      * @param  \Symfony\Component\Process\Process  $process
@@ -54,7 +68,9 @@ class WorkerProcess
 
         $this->cooldown();
 
-        $this->process->start($callback);
+        $this->id = (string) Str::uuid();
+
+        $this->process->start($callback, ['HORIZON_WORKER_ID' => $this->id]);
 
         return $this;
     }

@@ -4,6 +4,7 @@ namespace Laravel\Horizon\Listeners;
 
 use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\Events\JobReserved;
+use Laravel\Horizon\Horizon;
 
 class MarkJobAsReserved
 {
@@ -33,6 +34,8 @@ class MarkJobAsReserved
      */
     public function handle(JobReserved $event)
     {
-        $this->jobs->reserved($event->connectionName, $event->queue, $event->payload);
+        $this->jobs->reserved(
+            $event->connectionName, $event->queue, $event->payload, Horizon::$currentWorkerId
+        );
     }
 }

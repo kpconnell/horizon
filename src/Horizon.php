@@ -47,6 +47,25 @@ class Horizon
     public static $email;
 
     /**
+     * The unique identifier of the worker process currently running jobs, if any.
+     *
+     * Stamped onto reserved jobs so that orphaned jobs (those whose worker
+     * process is no longer alive) can be detected. A fresh identifier is
+     * generated every time a worker process is (re)launched, so it is never
+     * reused after a crash or restart.
+     *
+     * @var string|null
+     */
+    public static $currentWorkerId;
+
+    /**
+     * The name of the supervisor that owns the current worker process, if any.
+     *
+     * @var string|null
+     */
+    public static $currentSupervisor;
+
+    /**
      * Indicates if Horizon should use the dark theme.
      *
      * @deprecated

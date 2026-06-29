@@ -53,6 +53,13 @@ interface JobRepository
     public function getPending($afterIndex = null);
 
     /**
+     * Get all of the jobs that are currently reserved.
+     *
+     * @return \Illuminate\Support\Collection
+     */
+    public function getReserved();
+
+    /**
      * Get a chunk of completed jobs.
      *
      * @param  string|null  $afterIndex
@@ -135,9 +142,10 @@ interface JobRepository
      * @param  string  $connection
      * @param  string  $queue
      * @param  \Laravel\Horizon\JobPayload  $payload
+     * @param  string|null  $worker
      * @return void
      */
-    public function reserved($connection, $queue, JobPayload $payload);
+    public function reserved($connection, $queue, JobPayload $payload, $worker = null);
 
     /**
      * Mark the job as released / pending.
@@ -169,6 +177,14 @@ interface JobRepository
      * @return void
      */
     public function migrated($connection, $queue, Collection $payloads);
+
+    /**
+     * Mark the given jobs as orphaned.
+     *
+     * @param  array  $jobs  A list of ['id' => ..., 'worker' => ...] pairs.
+     * @return array
+     */
+    public function markJobsAsOrphaned(array $jobs);
 
     /**
      * Handle the storage of a completed job.

@@ -73,7 +73,7 @@ class RedisSupervisorRepository implements SupervisorRepository
     {
         $records = $this->pipeline(function ($pipe) use ($names) {
             foreach ($names as $name) {
-                $pipe->hmget('supervisor:'.$name, ['name', 'master', 'pid', 'status', 'processes', 'options']);
+                $pipe->hmget('supervisor:'.$name, ['name', 'master', 'pid', 'status', 'processes', 'options', 'worker_ids']);
             }
         });
 
@@ -89,6 +89,7 @@ class RedisSupervisorRepository implements SupervisorRepository
                     'status' => $record[3],
                     'processes' => json_decode($record[4], true),
                     'options' => json_decode($record[5], true),
+                    'worker_ids' => json_decode($record[6] ?: '[]', true),
                 ];
             })
             ->filter()
@@ -118,7 +119,14 @@ class RedisSupervisorRepository implements SupervisorRepository
             ->mapWithKeys(fn ($pool) => [$supervisor->options->connection.':'.$pool->queue() => count($pool->processes())])
             ->toJson();
 
-        $this->pipeline(function ($pipe) use ($supervisor, $processes) {
+        $workerIds = $supervisor->processPools
+            ->flatMap(fn ($pool) => $pool->runningProcesses())
+            ->map(fn ($process) => $process->id)
+            ->filter()
+            ->values()
+            ->toJson();
+
+        $this->pipeline(function ($pipe) use ($supervisor, $processes, $workerIds) {
             $pipe->hmset(
                 'supervisor:'.$supervisor->name, [
                     'name' => $supervisor->name,
@@ -127,6 +135,7 @@ class RedisSupervisorRepository implements SupervisorRepository
                     'status' => $supervisor->working ? 'running' : 'paused',
                     'processes' => $processes,
                     'options' => $supervisor->options->toJson(),
+                    'worker_ids' => $workerIds,
                 ]
             );
 

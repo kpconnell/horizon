@@ -61,7 +61,7 @@ LUA;
                 local job = redis.call('hmget', hashkey, 'status', 'queue')
 
                 -- Delete the pending / reserved jobs in the given queue
-                if((job[1] == 'reserved' or job[1] == 'pending') and job[2] == ARGV[2]) then
+                if((job[1] == 'reserved' or job[1] == 'pending' or job[1] == 'orphaned') and job[2] == ARGV[2]) then
                     redis.call('zrem', KEYS[1], jobid)
                     redis.call('zrem', KEYS[2], jobid)
                     redis.call('del', hashkey)
@@ -70,6 +70,38 @@ LUA;
             end
 
             return {count, cursor}
+LUA;
+    }
+
+    /**
+     * Get the Lua script for atomically marking a job as orphaned.
+     *
+     * The job is only transitioned if it is still reserved by the same worker that
+     * was observed during the orphan scan, so a job that has since completed, failed,
+     * been released, or been re-reserved by a live worker is never clobbered.
+     *
+     * KEYS[1] - The name of the reserved jobs sorted set
+     * ARGV[1] - The prefix of the Horizon keys
+     * ARGV[2] - The ID of the job
+     * ARGV[3] - The worker that was observed holding the job
+     * ARGV[4] - The current time
+     *
+     * @return string
+     */
+    public static function markJobAsOrphaned()
+    {
+        return <<<'LUA'
+            local hashkey = ARGV[1] .. ARGV[2]
+            local job = redis.call('hmget', hashkey, 'status', 'worker')
+
+            if (job[1] == 'reserved' and job[2] == ARGV[3]) then
+                redis.call('hmset', hashkey, 'status', 'orphaned', 'updated_at', ARGV[4], 'orphaned_at', ARGV[4])
+                redis.call('zrem', KEYS[1], ARGV[2])
+
+                return 1
+            end
+
+            return 0
 LUA;
     }
 }

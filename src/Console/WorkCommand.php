@@ -3,6 +3,7 @@
 namespace Laravel\Horizon\Console;
 
 use Illuminate\Queue\Console\WorkCommand as BaseWorkCommand;
+use Laravel\Horizon\Horizon;
 
 class WorkCommand extends BaseWorkCommand
 {
@@ -46,6 +47,9 @@ class WorkCommand extends BaseWorkCommand
      */
     public function handle()
     {
+        Horizon::$currentWorkerId = getenv('HORIZON_WORKER_ID') ?: null;
+        Horizon::$currentSupervisor = $this->option('supervisor');
+
         if (config('horizon.fast_termination')) {
             ignore_user_abort(true);
         }

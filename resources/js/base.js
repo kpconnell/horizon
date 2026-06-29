@@ -58,6 +58,34 @@ export default {
         },
 
         /**
+         * Get a human readable status label and badge style for a job.
+         */
+        jobStatus(job) {
+            switch (job.status) {
+                case 'completed':
+                    return {label: 'Completed', class: 'bg-success'};
+                case 'failed':
+                    return {label: 'Failed', class: 'bg-danger'};
+                case 'orphaned':
+                    return {label: 'Orphaned', class: 'bg-danger'};
+                case 'reserved':
+                    return {label: 'Running', class: 'bg-info'};
+                case 'pending':
+                    if (job.payload && job.payload.retry_of) {
+                        return {label: 'Pending Retry', class: 'bg-secondary'};
+                    }
+
+                    if (job.delay > 0) {
+                        return {label: 'Pending - Delayed', class: 'bg-secondary'};
+                    }
+
+                    return {label: 'Pending', class: 'bg-secondary'};
+                default:
+                    return {label: this.upperFirst(job.status || 'unknown'), class: 'bg-secondary'};
+            }
+        },
+
+        /**
          * Group array entries by a given key.
          */
         groupBy(array, key) {

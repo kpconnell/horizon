@@ -25,6 +25,13 @@
                 </div>
 
                 <div class="row mb-2">
+                    <div class="col-md-2 text-muted">Status</div>
+                    <div class="col">
+                        <span class="badge badge-sm" :class="jobStatus(job).class">{{ jobStatus(job).label }}</span>
+                    </div>
+                </div>
+
+                <div class="row mb-2">
                     <div class="col-md-2 text-muted">Connection</div>
                     <div class="col">{{job.connection}}</div>
                 </div>
@@ -32,6 +39,11 @@
                 <div class="row mb-2">
                     <div class="col-md-2 text-muted">Queue</div>
                     <div class="col">{{job.queue}}</div>
+                </div>
+
+                <div class="row mb-2" v-if="job.reserved_by">
+                    <div class="col-md-2 text-muted">Worker</div>
+                    <div class="col">{{ job.reserved_by }}<span v-if="job.worker_pid" class="text-muted"> (pid {{ job.worker_pid }})</span></div>
                 </div>
 
                 <div class="row mb-2">

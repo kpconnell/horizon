@@ -187,6 +187,23 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Orphaned Job Detection
+    |--------------------------------------------------------------------------
+    |
+    | A reserved job becomes "orphaned" when the worker process that was running
+    | it is no longer alive (a crash, an OOM kill, or a host going down). These
+    | values control how many seconds a job must be reserved before its worker
+    | liveness is trusted, and how often the master reconciles reserved jobs
+    | against the set of live workers.
+    |
+    */
+
+    'orphaned_job_grace' => env('HORIZON_ORPHANED_JOB_GRACE', 30),
+
+    'orphaned_job_reconcile_interval' => env('HORIZON_ORPHANED_JOB_RECONCILE_INTERVAL', 15),
+
+    /*
+    |--------------------------------------------------------------------------
     | Queue Worker Configuration
     |--------------------------------------------------------------------------
     |
