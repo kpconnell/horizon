@@ -36,10 +36,11 @@ LUA;
     }
 
     /**
-     * Get the Lua script for purging recent and pending jobs off of the queue.
+     * Get the Lua script for purging recent, pending and running jobs off of the queue.
      *
      * KEYS[1] - The name of the recent jobs sorted set
      * KEYS[2] - The name of the pending jobs sorted set
+     * KEYS[3] - The name of the running jobs sorted set
      * ARGV[1] - The prefix of the Horizon keys
      * ARGV[2] - The name of the queue to purge
      *
@@ -64,10 +65,12 @@ LUA;
                 local hashkey = ARGV[1] .. jobid
                 local job = redis.call('hmget', hashkey, 'status', 'queue')
 
-                -- Delete the in-flight (running / orphaned) and pending jobs in the given queue
+                -- Delete the in-flight (running / orphaned) and pending jobs in the given queue,
+                -- clearing every index they may sit in so no dangling reference is left behind
                 if((job[1] == '{$running}' or job[1] == '{$pending}' or job[1] == '{$orphaned}') and job[2] == ARGV[2]) then
                     redis.call('zrem', KEYS[1], jobid)
                     redis.call('zrem', KEYS[2], jobid)
+                    redis.call('zrem', KEYS[3], jobid)
                     redis.call('del', hashkey)
                     count = count + 1
                 end

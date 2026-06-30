@@ -242,4 +242,22 @@ class RedisJobRepositoryTest extends IntegrationTest
         $repository->released('redis', 'default', $payload);
         $this->assertGreaterThan(0, Redis::connection('horizon')->ttl($payload->id()));
     }
+
+    public function test_purging_a_queue_clears_running_jobs_from_the_index()
+    {
+        $repository = $this->app->make(JobRepository::class);
+        $payload = new JobPayload(json_encode(['id' => 1, 'displayName' => 'foo']));
+
+        $repository->pushed('redis', 'sales', $payload);
+        $repository->running('redis', 'sales', $payload, 'worker-1');
+
+        $this->assertSame(['1'], Redis::connection('horizon')->zrange('running_jobs', 0, -1));
+
+        $repository->purge('sales');
+
+        // Purging a queue deletes the job hash; it must also drop the running_jobs index
+        // entry, or the orphan scan is left with a ghost pointing at a deleted record.
+        $this->assertEmpty(Redis::connection('horizon')->zrange('running_jobs', 0, -1));
+        $this->assertEmpty($repository->getRunning());
+    }
 }

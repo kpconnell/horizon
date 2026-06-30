@@ -849,9 +849,10 @@ class RedisJobRepository implements JobRepository
         do {
             $result = $this->connection()->eval(
                 LuaScripts::purge(),
-                2,
+                3,
                 'recent_jobs',
                 'pending_jobs',
+                'running_jobs',
                 config('horizon.prefix'),
                 $queue,
                 $cursor
