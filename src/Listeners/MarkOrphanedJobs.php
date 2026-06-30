@@ -40,6 +40,6 @@ class MarkOrphanedJobs
 
         static::$lastRunAt = $now;
 
-        app(OrphanedJobs::class)->monitor();
+        app(OrphanedJobs::class)->monitor($event->master);
     }
 }

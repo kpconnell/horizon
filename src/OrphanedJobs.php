@@ -2,10 +2,12 @@
 
 namespace Laravel\Horizon;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Queue\Factory as QueueFactory;
 use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\Contracts\MasterSupervisorRepository;
 use Laravel\Horizon\Contracts\SupervisorRepository;
+use Symfony\Component\Console\Terminal;
 
 class OrphanedJobs
 {
@@ -57,9 +59,10 @@ class OrphanedJobs
     /**
      * Find running jobs whose owning worker process is no longer alive and mark them as orphaned.
      *
+     * @param  \Laravel\Horizon\MasterSupervisor|null  $master  The master, for console output.
      * @return array  The IDs of the jobs that were marked as orphaned.
      */
-    public function monitor()
+    public function monitor($master = null)
     {
         $liveMasters = $this->masters->names();
         $liveSupervisors = $this->liveSupervisors();
@@ -82,13 +85,43 @@ class OrphanedJobs
 
         $marked = $this->jobs->markJobsAsOrphaned($candidates);
 
-        if (config('horizon.orphaned_job_recovery', false)) {
-            foreach ($marked as $id) {
-                $this->recover($found[(string) $id]);
+        $recover = config('horizon.orphaned_job_recovery', false);
+
+        foreach ($marked as $id) {
+            $job = $found[(string) $id];
+
+            if ($master) {
+                $this->writeOutput($master, $job);
+            }
+
+            if ($recover) {
+                $this->recover($job);
             }
         }
 
         return $marked;
+    }
+
+    /**
+     * Write an orphaned-job line to the master's console output, in the worker's
+     * two-column style so it sits alongside the RUNNING / DONE lines.
+     *
+     * @param  \Laravel\Horizon\MasterSupervisor  $master
+     * @param  object  $job
+     * @return void
+     */
+    protected function writeOutput($master, $job)
+    {
+        $name = (string) ($job->name ?: $job->id);
+
+        $dots = max((new Terminal)->getWidth() - mb_strlen($name) - 34, 0);
+
+        $master->output('info', sprintf(
+            '  <fg=gray>%s</> %s %s <fg=red;options=bold>ORPHANED</>'.PHP_EOL,
+            CarbonImmutable::now()->format('Y-m-d H:i:s'),
+            $name,
+            str_repeat('<fg=gray>.</>', $dots)
+        ));
     }
 
     /**

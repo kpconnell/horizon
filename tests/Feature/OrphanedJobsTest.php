@@ -34,6 +34,39 @@ class OrphanedJobsTest extends IntegrationTest
         $this->assertSame('orphaned', $repository->getJobs([1])[0]->status);
     }
 
+    public function test_it_writes_an_orphaned_line_to_the_master_console()
+    {
+        $repository = $this->app->make(JobRepository::class);
+        $payload = new JobPayload(json_encode(['id' => 1, 'displayName' => 'App\\Jobs\\SyncOrders']));
+
+        Horizon::$currentSupervisor = 'host-a:default';
+
+        try {
+            $repository->pushed('redis', 'default', $payload);
+            $repository->running('redis', 'default', $payload, 'worker-1');
+        } finally {
+            Horizon::$currentSupervisor = null;
+        }
+
+        // A stand-in for the master that captures whatever is written to its output - the
+        // real master forwards this to the same console as the worker RUNNING/DONE lines.
+        $master = new class
+        {
+            public $lines = [];
+
+            public function output($type, $line)
+            {
+                $this->lines[] = $line;
+            }
+        };
+
+        $this->app->make(OrphanedJobs::class)->monitor($master);
+
+        $this->assertCount(1, $master->lines);
+        $this->assertStringContainsString('App\\Jobs\\SyncOrders', $master->lines[0]);
+        $this->assertStringContainsString('ORPHANED', $master->lines[0]);
+    }
+
     public function test_it_does_not_orphan_a_running_job_that_carries_no_owner_stamp()
     {
         $repository = $this->app->make(JobRepository::class);
