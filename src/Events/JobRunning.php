@@ -2,7 +2,7 @@
 
 namespace Laravel\Horizon\Events;
 
-class JobReserved extends RedisEvent
+class JobRunning extends RedisEvent
 {
     //
 }

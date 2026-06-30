@@ -18,8 +18,8 @@ trait EventMap
             Listeners\StoreMonitoredTags::class,
         ],
 
-        Events\JobReserved::class => [
-            Listeners\MarkJobAsReserved::class,
+        Events\JobRunning::class => [
+            Listeners\MarkJobAsRunning::class,
             Listeners\StartTimingJob::class,
         ],
 

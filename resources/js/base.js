@@ -1,4 +1,5 @@
 import moment from 'moment-timezone';
+import { JobStatus } from './job-status';
 
 const LOCALSTORAGE_AUTOLOAD_KEY = 'horizonAutoLoadsNewEntries';
 
@@ -6,6 +7,10 @@ export default {
     computed: {
         Horizon() {
             return Horizon;
+        },
+
+        JobStatus() {
+            return JobStatus;
         },
     },
 
@@ -62,26 +67,26 @@ export default {
          */
         jobStatus(job) {
             switch (job.status) {
-                case 'completed':
-                    return {label: 'Completed', class: 'bg-success'};
-                case 'failed':
-                    return {label: 'Failed', class: 'bg-danger'};
-                case 'orphaned':
-                    return {label: 'Orphaned', class: 'bg-danger'};
-                case 'reserved':
-                    return {label: 'Running', class: 'bg-info'};
-                case 'pending':
+                case JobStatus.COMPLETED:
+                    return {key: 'completed', label: 'Completed', class: 'bg-success', badge: false};
+                case JobStatus.FAILED:
+                    return {key: 'failed', label: 'Failed', class: 'bg-danger', badge: false};
+                case JobStatus.ORPHANED:
+                    return {key: 'orphaned', label: 'Orphaned', class: 'bg-danger', badge: true};
+                case JobStatus.RUNNING:
+                    return {key: 'running', label: 'Running', class: 'bg-info', badge: true};
+                case JobStatus.PENDING:
                     if (job.payload && job.payload.retry_of) {
-                        return {label: 'Pending Retry', class: 'bg-secondary'};
+                        return {key: 'pending-retry', label: 'Pending Retry', class: 'bg-secondary', badge: true};
                     }
 
                     if (job.delay > 0) {
-                        return {label: 'Pending - Delayed', class: 'bg-secondary'};
+                        return {key: 'pending-delayed', label: 'Pending - Delayed', class: 'bg-secondary', badge: false};
                     }
 
-                    return {label: 'Pending', class: 'bg-secondary'};
+                    return {key: 'pending', label: 'Pending', class: 'bg-secondary', badge: false};
                 default:
-                    return {label: this.upperFirst(job.status || 'unknown'), class: 'bg-secondary'};
+                    return {key: job.status || 'unknown', label: this.upperFirst(job.status || 'unknown'), class: 'bg-secondary', badge: false};
             }
         },
 

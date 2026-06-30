@@ -3,10 +3,10 @@
 namespace Laravel\Horizon\Listeners;
 
 use Laravel\Horizon\Contracts\JobRepository;
-use Laravel\Horizon\Events\JobReserved;
+use Laravel\Horizon\Events\JobRunning;
 use Laravel\Horizon\Horizon;
 
-class MarkJobAsReserved
+class MarkJobAsRunning
 {
     /**
      * The job repository implementation.
@@ -29,12 +29,12 @@ class MarkJobAsReserved
     /**
      * Handle the event.
      *
-     * @param  \Laravel\Horizon\Events\JobReserved  $event
+     * @param  \Laravel\Horizon\Events\JobRunning  $event
      * @return void
      */
-    public function handle(JobReserved $event)
+    public function handle(JobRunning $event)
     {
-        $this->jobs->reserved(
+        $this->jobs->running(
             $event->connectionName, $event->queue, $event->payload, Horizon::$currentWorkerId
         );
     }

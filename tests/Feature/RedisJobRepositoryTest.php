@@ -42,11 +42,11 @@ class RedisJobRepositoryTest extends IntegrationTest
             $payload = new JobPayload(json_encode(['id' => 1, 'displayName' => 'foo']));
 
             $repository->pushed('redis', 'default', $payload);
-            $repository->reserved('redis', 'default', $payload);
+            $repository->running('redis', 'default', $payload);
 
             $result = $repository->getRecent()[0];
 
-            $this->assertStringNotContainsString(',', $result->reserved_at);
+            $this->assertStringNotContainsString(',', $result->running_at);
         } catch (Exception $e) {
             setlocale(LC_NUMERIC, $originalLocale);
 
@@ -114,7 +114,7 @@ class RedisJobRepositoryTest extends IntegrationTest
         $payload = new JobPayload(json_encode(['id' => 1, 'displayName' => 'foo']));
 
         $repository->pushed('redis', 'default', $payload);
-        $repository->reserved('redis', 'default', $payload);
+        $repository->running('redis', 'default', $payload);
         $repository->released('redis', 'default', $payload, 60);
 
         $job = $repository->getJobs([1])[0];
@@ -129,7 +129,7 @@ class RedisJobRepositoryTest extends IntegrationTest
         $payload = new JobPayload(json_encode(['id' => 1, 'displayName' => 'foo']));
 
         $repository->pushed('redis', 'default', $payload);
-        $repository->reserved('redis', 'default', $payload);
+        $repository->running('redis', 'default', $payload);
         $repository->released('redis', 'default', $payload, 60);
         $repository->migrated('redis', 'default', collect([$payload]));
 
@@ -139,7 +139,7 @@ class RedisJobRepositoryTest extends IntegrationTest
         $this->assertSame('0', $job->delay);
     }
 
-    public function test_it_stamps_the_owning_worker_on_reserved_jobs()
+    public function test_it_stamps_the_owning_worker_on_running_jobs()
     {
         $repository = $this->app->make(JobRepository::class);
         $payload = new JobPayload(json_encode(['id' => 1, 'displayName' => 'foo']));
@@ -148,16 +148,16 @@ class RedisJobRepositoryTest extends IntegrationTest
 
         try {
             $repository->pushed('redis', 'default', $payload);
-            $repository->reserved('redis', 'default', $payload, 'worker-id-123');
+            $repository->running('redis', 'default', $payload, 'worker-id-123');
         } finally {
             Horizon::$currentSupervisor = null;
         }
 
         $job = $repository->getJobs([1])[0];
 
-        $this->assertSame('reserved', $job->status);
+        $this->assertSame('running', $job->status);
         $this->assertSame('worker-id-123', $job->worker);
-        $this->assertSame('horizon-host:supervisor-1', $job->reserved_by);
+        $this->assertSame('horizon-host:supervisor-1', $job->running_by);
         $this->assertSame((string) getmypid(), $job->worker_pid);
     }
 
@@ -167,13 +167,13 @@ class RedisJobRepositoryTest extends IntegrationTest
         $payload = new JobPayload(json_encode(['id' => 1, 'displayName' => 'foo']));
 
         $repository->pushed('redis', 'default', $payload);
-        $repository->reserved('redis', 'default', $payload);
+        $repository->running('redis', 'default', $payload);
 
         $job = $repository->getJobs([1])[0];
 
-        $this->assertSame('reserved', $job->status);
+        $this->assertSame('running', $job->status);
         $this->assertEmpty($job->worker);
-        $this->assertEmpty($job->reserved_by);
+        $this->assertEmpty($job->running_by);
     }
 
     public function test_it_clears_the_owning_worker_when_a_job_is_released()
@@ -185,7 +185,7 @@ class RedisJobRepositoryTest extends IntegrationTest
 
         try {
             $repository->pushed('redis', 'default', $payload);
-            $repository->reserved('redis', 'default', $payload, 'worker-id-123');
+            $repository->running('redis', 'default', $payload, 'worker-id-123');
             $repository->released('redis', 'default', $payload, 60);
         } finally {
             Horizon::$currentSupervisor = null;
@@ -195,7 +195,7 @@ class RedisJobRepositoryTest extends IntegrationTest
 
         $this->assertSame('pending', $job->status);
         $this->assertSame('', $job->worker);
-        $this->assertSame('', $job->reserved_by);
+        $this->assertSame('', $job->running_by);
     }
 
     public function test_it_clears_the_owning_worker_when_a_job_is_migrated()
@@ -207,7 +207,7 @@ class RedisJobRepositoryTest extends IntegrationTest
 
         try {
             $repository->pushed('redis', 'default', $payload);
-            $repository->reserved('redis', 'default', $payload, 'worker-id-123');
+            $repository->running('redis', 'default', $payload, 'worker-id-123');
             $repository->migrated('redis', 'default', collect([$payload]));
         } finally {
             Horizon::$currentSupervisor = null;

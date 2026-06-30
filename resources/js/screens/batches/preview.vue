@@ -171,7 +171,7 @@
                     </td>
 
                     <td class="text-end text-muted table-fit">
-                        <span>{{ failedJob.failed_at && failedJob.reserved_at ? String(( failedJob.failed_at - failedJob.reserved_at ).toFixed(2))+'s' : '-' }}</span>
+                        <span>{{ failedJob.failed_at && failedJob.running_at ? String(( failedJob.failed_at - failedJob.running_at ).toFixed(2))+'s' : '-' }}</span>
                     </td>
 
                     <td class="text-end text-muted table-fit">

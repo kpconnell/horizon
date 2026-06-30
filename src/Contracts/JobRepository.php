@@ -53,11 +53,11 @@ interface JobRepository
     public function getPending($afterIndex = null);
 
     /**
-     * Get all of the jobs that are currently reserved.
+     * Get all of the jobs that are currently running.
      *
      * @return \Illuminate\Support\Collection
      */
-    public function getReserved();
+    public function getRunning();
 
     /**
      * Get a chunk of completed jobs.
@@ -137,7 +137,7 @@ interface JobRepository
     public function pushed($connection, $queue, JobPayload $payload);
 
     /**
-     * Mark the job as reserved.
+     * Mark the job as running.
      *
      * @param  string  $connection
      * @param  string  $queue
@@ -145,7 +145,7 @@ interface JobRepository
      * @param  string|null  $worker
      * @return void
      */
-    public function reserved($connection, $queue, JobPayload $payload, $worker = null);
+    public function running($connection, $queue, JobPayload $payload, $worker = null);
 
     /**
      * Mark the job as released / pending.

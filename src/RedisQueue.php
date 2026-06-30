@@ -9,7 +9,7 @@ use Laravel\Horizon\Events\JobDeleted;
 use Laravel\Horizon\Events\JobPending;
 use Laravel\Horizon\Events\JobPushed;
 use Laravel\Horizon\Events\JobReleased;
-use Laravel\Horizon\Events\JobReserved;
+use Laravel\Horizon\Events\JobRunning;
 use Laravel\Horizon\Events\JobsMigrated;
 
 class RedisQueue extends BaseQueue
@@ -149,9 +149,38 @@ class RedisQueue extends BaseQueue
     {
         return tap(parent::pop($queue, $index), function ($result) use ($queue) {
             if ($result) {
-                $this->event($this->getQueue($queue), new JobReserved($result->getReservedJob()));
+                $this->event($this->getQueue($queue), new JobRunning($result->getReservedJob()));
             }
         });
+    }
+
+    /**
+     * Recover an orphaned job by releasing its reserved payload back onto the queue.
+     *
+     * Uses the framework's own release script to atomically remove the stale reserved
+     * entry and re-queue it (delayed by the given number of seconds), so the work is
+     * reprocessed by the next available worker - or failed by the normal worker flow if
+     * its attempts are exhausted - rather than being left stuck. The reserved payload is
+     * the exact member stored on the job's hash at reserve time.
+     *
+     * @param  string  $queue
+     * @param  string  $reservedJob
+     * @param  int  $delay
+     * @return void
+     */
+    public function recover($queue, $reservedJob, $delay = 0)
+    {
+        // Use the cluster-safe key so ":delayed" and ":reserved" share a hash slot -
+        // this is also the key under which pop() stored the reserved job.
+        $key = $this->getQueueRedisKey($queue);
+
+        $this->getConnection()->eval(
+            \Illuminate\Queue\LuaScripts::release(), 2,
+            $key.':delayed', $key.':reserved',
+            $reservedJob, $this->availableAt($delay)
+        );
+
+        $this->event($this->getQueue($queue), new JobReleased($reservedJob, $delay));
     }
 
     /**

@@ -49,7 +49,7 @@ class Horizon
     /**
      * The unique identifier of the worker process currently running jobs, if any.
      *
-     * Stamped onto reserved jobs so that orphaned jobs (those whose worker
+     * Stamped onto running jobs so that orphaned jobs (those whose worker
      * process is no longer alive) can be detected. A fresh identifier is
      * generated every time a worker process is (re)launched, so it is never
      * reused after a crash or restart.

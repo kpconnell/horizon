@@ -9,6 +9,7 @@ use Illuminate\Support\Collection;
 use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\Horizon;
 use Laravel\Horizon\JobPayload;
+use Laravel\Horizon\JobStatus;
 use Laravel\Horizon\LuaScripts;
 
 class RedisJobRepository implements JobRepository
@@ -30,7 +31,7 @@ class RedisJobRepository implements JobRepository
     public $keys = [
         'id', 'connection', 'queue', 'name', 'status', 'payload',
         'exception', 'context', 'failed_at', 'completed_at', 'retried_by',
-        'reserved_at', 'delay', 'worker', 'reserved_by', 'worker_pid', 'orphaned_at',
+        'running_at', 'delay', 'worker', 'running_by', 'worker_pid', 'orphaned_at',
     ];
 
     /**
@@ -156,17 +157,17 @@ class RedisJobRepository implements JobRepository
     }
 
     /**
-     * Get all of the jobs that are currently reserved.
+     * Get all of the jobs that are currently running.
      *
-     * Reserved jobs are tracked in a dedicated index, so this returns the complete
+     * Running jobs are tracked in a dedicated index, so this returns the complete
      * set in one pass without the filtered-pagination gaps of the recent/pending
      * chunked readers - which matters for orphan reconciliation correctness.
      *
      * @return \Illuminate\Support\Collection
      */
-    public function getReserved()
+    public function getRunning()
     {
-        return $this->getJobs($this->connection()->zrange('reserved_jobs', 0, -1));
+        return $this->getJobs($this->connection()->zrange('running_jobs', 0, -1));
     }
 
     /**
@@ -363,7 +364,7 @@ class RedisJobRepository implements JobRepository
                 'connection' => $connection,
                 'queue' => $queue,
                 'name' => $payload->decoded['displayName'],
-                'status' => 'pending',
+                'status' => JobStatus::PENDING,
                 'payload' => $payload->value,
                 'created_at' => $time,
                 'updated_at' => $time,
@@ -376,7 +377,7 @@ class RedisJobRepository implements JobRepository
     }
 
     /**
-     * Mark the job as reserved.
+     * Mark the job as running.
      *
      * @param  string  $connection
      * @param  string  $queue
@@ -384,25 +385,25 @@ class RedisJobRepository implements JobRepository
      * @param  string|null  $worker
      * @return void
      */
-    public function reserved($connection, $queue, JobPayload $payload, $worker = null)
+    public function running($connection, $queue, JobPayload $payload, $worker = null)
     {
         $time = str_replace(',', '.', microtime(true));
 
         $attributes = [
-            'status' => 'reserved',
+            'status' => JobStatus::RUNNING,
             'payload' => $payload->value,
             'updated_at' => $time,
-            'reserved_at' => $time,
+            'running_at' => $time,
         ];
 
         if (! is_null($worker)) {
             $attributes['worker'] = $worker;
-            $attributes['reserved_by'] = (string) Horizon::$currentSupervisor;
+            $attributes['running_by'] = (string) Horizon::$currentSupervisor;
             $attributes['worker_pid'] = (string) getmypid();
         }
 
         $this->pipeline(function ($pipe) use ($payload, $attributes) {
-            $this->storeJobReference($pipe, 'reserved_jobs', $payload);
+            $this->storeJobReference($pipe, 'running_jobs', $payload);
 
             $pipe->hmset($payload->id(), $attributes);
         });
@@ -420,16 +421,16 @@ class RedisJobRepository implements JobRepository
     public function released($connection, $queue, JobPayload $payload, $delay = 0)
     {
         $this->pipeline(function ($pipe) use ($payload, $delay) {
-            $this->removeJobReference($pipe, 'reserved_jobs', $payload);
+            $this->removeJobReference($pipe, 'running_jobs', $payload);
 
             $pipe->hmset(
                 $payload->id(), [
-                    'status' => 'pending',
+                    'status' => JobStatus::PENDING,
                     'payload' => $payload->value,
                     'updated_at' => str_replace(',', '.', microtime(true)),
                     'delay' => $delay,
                     'worker' => '',
-                    'reserved_by' => '',
+                    'running_by' => '',
                     'worker_pid' => '',
                 ]
             );
@@ -448,7 +449,7 @@ class RedisJobRepository implements JobRepository
     {
         $this->pipeline(function ($pipe) use ($connection, $queue, $payload) {
             $this->storeJobReference($pipe, 'monitored_jobs', $payload);
-            $this->removeJobReference($pipe, 'reserved_jobs', $payload);
+            $this->removeJobReference($pipe, 'running_jobs', $payload);
 
             $pipe->hmset(
                 $payload->id(), [
@@ -456,11 +457,11 @@ class RedisJobRepository implements JobRepository
                     'connection' => $connection,
                     'queue' => $queue,
                     'name' => $payload->decoded['displayName'],
-                    'status' => 'completed',
+                    'status' => JobStatus::COMPLETED,
                     'payload' => $payload->value,
                     'completed_at' => str_replace(',', '.', microtime(true)),
                     'worker' => '',
-                    'reserved_by' => '',
+                    'running_by' => '',
                     'worker_pid' => '',
                 ]
             );
@@ -483,16 +484,16 @@ class RedisJobRepository implements JobRepository
     {
         $this->pipeline(function ($pipe) use ($payloads) {
             foreach ($payloads as $payload) {
-                $this->removeJobReference($pipe, 'reserved_jobs', $payload);
+                $this->removeJobReference($pipe, 'running_jobs', $payload);
 
                 $pipe->hmset(
                     $payload->id(), [
-                        'status' => 'pending',
+                        'status' => JobStatus::PENDING,
                         'payload' => $payload->value,
                         'updated_at' => str_replace(',', '.', microtime(true)),
                         'delay' => 0,
                         'worker' => '',
-                        'reserved_by' => '',
+                        'running_by' => '',
                         'worker_pid' => '',
                     ]
                 );
@@ -503,9 +504,9 @@ class RedisJobRepository implements JobRepository
     /**
      * Mark the given jobs as orphaned.
      *
-     * Each job is only transitioned if it is still reserved by the same worker that
+     * Each job is only transitioned if it is still running on the same worker that
      * was observed during the scan, so a job that has since completed, failed, been
-     * released, or been re-reserved by a live worker is never clobbered.
+     * released, or been re-claimed by a live worker is never clobbered.
      *
      * @param  array  $jobs  A list of ['id' => ..., 'worker' => ...] pairs observed during the scan.
      * @return array  The IDs of the jobs that were actually marked as orphaned.
@@ -519,7 +520,7 @@ class RedisJobRepository implements JobRepository
 
         foreach ($jobs as $job) {
             $result = $this->connection()->eval(
-                LuaScripts::markJobAsOrphaned(), 1, 'reserved_jobs', $prefix, $job['id'], (string) $job['worker'], $time
+                LuaScripts::markJobAsOrphaned(), 1, 'running_jobs', $prefix, $job['id'], (string) $job['worker'], $time
             );
 
             if ($result) {
@@ -547,14 +548,14 @@ class RedisJobRepository implements JobRepository
         $this->pipeline(function ($pipe) use ($payload, $silenced) {
             $this->storeJobReference($pipe, $silenced ? 'silenced_jobs' : 'completed_jobs', $payload);
             $this->removeJobReference($pipe, 'pending_jobs', $payload);
-            $this->removeJobReference($pipe, 'reserved_jobs', $payload);
+            $this->removeJobReference($pipe, 'running_jobs', $payload);
 
             $pipe->hmset(
                 $payload->id(), [
-                    'status' => 'completed',
+                    'status' => JobStatus::COMPLETED,
                     'completed_at' => str_replace(',', '.', microtime(true)),
                     'worker' => '',
-                    'reserved_by' => '',
+                    'running_by' => '',
                     'worker_pid' => '',
                 ]
             );
@@ -596,7 +597,7 @@ class RedisJobRepository implements JobRepository
         return collect($retries)
             ->map(function ($retry) use ($payload, $failed) {
                 return $retry['id'] === $payload->id()
-                    ? Arr::set($retry, 'status', $failed ? 'failed' : 'completed')
+                    ? Arr::set($retry, 'status', $failed ? JobStatus::FAILED : JobStatus::COMPLETED)
                     : $retry;
             })
             ->all();
@@ -644,7 +645,7 @@ class RedisJobRepository implements JobRepository
             );
 
             $pipe->zremrangebyscore(
-                'reserved_jobs',
+                'running_jobs',
                 CarbonImmutable::now()->subMinutes($this->pendingJobExpires)->getTimestamp() * -1,
                 '+inf'
             );
@@ -701,7 +702,7 @@ class RedisJobRepository implements JobRepository
 
         $job = is_array($attributes) && $attributes[0] !== null ? (object) array_combine($this->keys, $attributes) : null;
 
-        if ($job && $job->status !== 'failed') {
+        if ($job && $job->status !== JobStatus::FAILED) {
             return;
         }
 
@@ -725,7 +726,7 @@ class RedisJobRepository implements JobRepository
             $this->removeJobReference($pipe, 'pending_jobs', $payload);
             $this->removeJobReference($pipe, 'completed_jobs', $payload);
             $this->removeJobReference($pipe, 'silenced_jobs', $payload);
-            $this->removeJobReference($pipe, 'reserved_jobs', $payload);
+            $this->removeJobReference($pipe, 'running_jobs', $payload);
 
             $pipe->hmset(
                 $payload->id(), [
@@ -733,7 +734,7 @@ class RedisJobRepository implements JobRepository
                     'connection' => $connection,
                     'queue' => $queue,
                     'name' => $payload->decoded['displayName'],
-                    'status' => 'failed',
+                    'status' => JobStatus::FAILED,
                     'payload' => $payload->value,
                     'exception' => (string) $exception,
                     'context' => method_exists($exception, 'context')
@@ -788,7 +789,7 @@ class RedisJobRepository implements JobRepository
 
         $retries[] = [
             'id' => $retryId,
-            'status' => 'pending',
+            'status' => JobStatus::PENDING,
             'retried_at' => CarbonImmutable::now()->getTimestamp(),
         ];
 
@@ -809,7 +810,7 @@ class RedisJobRepository implements JobRepository
     }
 
     /**
-     * Delete pending and reserved jobs for a queue.
+     * Delete pending and running jobs for a queue.
      *
      * @param  string  $queue
      * @return int

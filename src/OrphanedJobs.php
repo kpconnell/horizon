@@ -2,6 +2,7 @@
 
 namespace Laravel\Horizon;
 
+use Illuminate\Contracts\Queue\Factory as QueueFactory;
 use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\Contracts\MasterSupervisorRepository;
 use Laravel\Horizon\Contracts\SupervisorRepository;
@@ -30,22 +31,31 @@ class OrphanedJobs
     public $supervisors;
 
     /**
+     * The queue factory implementation.
+     *
+     * @var \Illuminate\Contracts\Queue\Factory
+     */
+    public $queue;
+
+    /**
      * Create a new orphaned jobs inspector instance.
      *
      * @param  \Laravel\Horizon\Contracts\JobRepository  $jobs
      * @param  \Laravel\Horizon\Contracts\MasterSupervisorRepository  $masters
      * @param  \Laravel\Horizon\Contracts\SupervisorRepository  $supervisors
+     * @param  \Illuminate\Contracts\Queue\Factory  $queue
      * @return void
      */
-    public function __construct(JobRepository $jobs, MasterSupervisorRepository $masters, SupervisorRepository $supervisors)
+    public function __construct(JobRepository $jobs, MasterSupervisorRepository $masters, SupervisorRepository $supervisors, QueueFactory $queue)
     {
         $this->jobs = $jobs;
         $this->masters = $masters;
         $this->supervisors = $supervisors;
+        $this->queue = $queue;
     }
 
     /**
-     * Find reserved jobs whose owning worker process is no longer alive and mark them as orphaned.
+     * Find running jobs whose owning worker process is no longer alive and mark them as orphaned.
      *
      * @return array  The IDs of the jobs that were marked as orphaned.
      */
@@ -57,14 +67,45 @@ class OrphanedJobs
         $now = microtime(true);
 
         $candidates = [];
+        $found = [];
 
-        foreach ($this->jobs->getReserved() as $job) {
+        foreach ($this->jobs->getRunning() as $job) {
             if (static::matches($job, $liveMasters, $liveSupervisors, $grace, $now)) {
                 $candidates[] = ['id' => $job->id, 'worker' => $job->worker];
+                $found[(string) $job->id] = $job;
             }
         }
 
-        return empty($candidates) ? [] : $this->jobs->markJobsAsOrphaned($candidates);
+        if (empty($candidates)) {
+            return [];
+        }
+
+        $marked = $this->jobs->markJobsAsOrphaned($candidates);
+
+        if (config('horizon.orphaned_job_recovery', false)) {
+            foreach ($marked as $id) {
+                $this->recover($found[(string) $id]);
+            }
+        }
+
+        return $marked;
+    }
+
+    /**
+     * Re-dispatch a confirmed-orphaned job back onto its queue so the work is recovered.
+     *
+     * @param  object  $job
+     * @return void
+     */
+    protected function recover($job)
+    {
+        $connection = $this->queue->connection($job->connection);
+
+        if (method_exists($connection, 'recover')) {
+            $connection->recover(
+                $job->queue, $job->payload, (int) config('horizon.orphaned_job_recovery_delay', 0)
+            );
+        }
     }
 
     /**
@@ -84,9 +125,9 @@ class OrphanedJobs
     }
 
     /**
-     * Determine whether the given reserved job record is orphaned.
+     * Determine whether the given running job record is orphaned.
      *
-     * A job is orphaned when it is still reserved but the process that reserved it is
+     * A job is orphaned when it is still running but the process running it is
      * no longer alive. The decision is made purely from the supplied live state, so it
      * may be evaluated anywhere and is never based on a (reusable) raw process ID.
      *
@@ -99,14 +140,14 @@ class OrphanedJobs
      */
     public static function matches($job, array $liveMasters, array $liveSupervisors, $grace, $now)
     {
-        if (($job->status ?? null) !== 'reserved' || empty($job->worker)) {
+        if (($job->status ?? null) !== JobStatus::RUNNING || empty($job->worker)) {
             return false;
         }
 
         // If the master that owns this job is no longer alive then the entire host -
         // and therefore the worker - is gone, so the job is orphaned regardless of
-        // how recently it was reserved. This is the fast path for a host going down.
-        $master = implode(':', explode(':', (string) $job->reserved_by, -1));
+        // how recently it started running. This is the fast path for a host going down.
+        $master = implode(':', explode(':', (string) $job->running_by, -1));
 
         if ($master !== '' && ! in_array($master, $liveMasters, true)) {
             return true;
@@ -117,17 +158,17 @@ class OrphanedJobs
         // (to absorb the lag before a fresh worker's ID is published) AND the owning
         // supervisor is itself live and publishing - so an empty or partial supervisor
         // view can never falsely orphan a job whose worker is actively processing it.
-        if (isset($job->reserved_at)
-            && ($now - (float) $job->reserved_at) >= $grace
-            && array_key_exists((string) $job->reserved_by, $liveSupervisors)) {
-            return ! in_array($job->worker, $liveSupervisors[(string) $job->reserved_by], true);
+        if (isset($job->running_at)
+            && ($now - (float) $job->running_at) >= $grace
+            && array_key_exists((string) $job->running_by, $liveSupervisors)) {
+            return ! in_array($job->worker, $liveSupervisors[(string) $job->running_by], true);
         }
 
         return false;
     }
 
     /**
-     * The number of seconds a job must be reserved before its worker liveness is trusted.
+     * The number of seconds a job must be running before its worker liveness is trusted.
      *
      * @return int
      */

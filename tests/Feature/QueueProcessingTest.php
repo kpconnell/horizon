@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
 use Laravel\Horizon\Contracts\JobRepository;
-use Laravel\Horizon\Events\JobReserved;
+use Laravel\Horizon\Events\JobRunning;
 use Laravel\Horizon\Events\JobsMigrated;
 use Laravel\Horizon\Tests\IntegrationTest;
 
@@ -64,25 +64,25 @@ class QueueProcessingTest extends IntegrationTest
         $this->assertSame('completed', $recent[0]->status);
     }
 
-    public function test_pending_job_is_marked_as_reserved_during_processing()
+    public function test_pending_job_is_marked_as_running_during_processing()
     {
         $id = Queue::push(new Jobs\BasicJob);
 
         $status = null;
-        Event::listen(JobReserved::class, function ($event) use ($id, &$status) {
+        Event::listen(JobRunning::class, function ($event) use ($id, &$status) {
             $status = Redis::connection('horizon')->hget($id, 'status');
         });
 
         $this->work();
 
-        $this->assertSame('reserved', $status);
+        $this->assertSame('running', $status);
     }
 
-    public function test_stale_reserved_jobs_are_marked_as_pending_after_migrating()
+    public function test_stale_running_jobs_are_marked_as_pending_after_migrating()
     {
         $id = Queue::later(CarbonImmutable::now()->addSeconds(0), new Jobs\BasicJob);
 
-        Redis::connection('horizon')->hset($id, 'status', 'reserved');
+        Redis::connection('horizon')->hset($id, 'status', 'running');
 
         $status = null;
         Event::listen(JobsMigrated::class, function ($event) use ($id, &$status) {

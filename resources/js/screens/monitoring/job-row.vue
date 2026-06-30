@@ -6,13 +6,13 @@
             </router-link>
 
             <small class="ms-1 badge badge-sm" :class="jobStatus(job).class"
-                   :title="job.status == 'orphaned' ? 'The worker that was processing this job is no longer alive' : null"
-                   v-if="job.status == 'reserved' || job.status == 'orphaned' || (job.status == 'pending' && job.payload && job.payload.retry_of)">
+                   :title="jobStatus(job).key === 'orphaned' ? 'The worker that was processing this job is no longer alive' : null"
+                   v-if="jobStatus(job).badge">
                 {{ jobStatus(job).label }}
             </small>
 
             <small class="ms-1 badge bg-secondary badge-sm" :title="`Delayed for ${delayed}`"
-                   v-if="delayed && (job.status == 'reserved' || job.status == 'pending')">
+                   v-if="delayed && (job.status === JobStatus.RUNNING || job.status === JobStatus.PENDING)">
                 Delayed
             </small>
 
@@ -36,7 +36,7 @@
         </td>
 
         <td v-if="$parent.type == 'jobs'" class="table-fit text-muted">
-            <span>{{ job.completed_at ? (job.completed_at - job.reserved_at).toFixed(2)+'s' : '-' }}</span>
+            <span>{{ job.completed_at ? (job.completed_at - job.running_at).toFixed(2)+'s' : '-' }}</span>
         </td>
 
         <td v-if="$parent.type == 'failed'" class="table-fit text-muted">

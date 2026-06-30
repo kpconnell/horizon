@@ -8,7 +8,7 @@ use Laravel\Horizon\Tests\UnitTest;
 class OrphanedJobsTest extends UnitTest
 {
     /**
-     * Build a fake reserved job record.
+     * Build a fake running job record.
      *
      * @param  array  $attributes
      * @return object
@@ -17,10 +17,10 @@ class OrphanedJobsTest extends UnitTest
     {
         return (object) array_merge([
             'id' => '1',
-            'status' => 'reserved',
+            'status' => 'running',
             'worker' => 'worker-1',
-            'reserved_by' => 'host-a:default',
-            'reserved_at' => 1000.0,
+            'running_by' => 'host-a:default',
+            'running_at' => 1000.0,
         ], $attributes);
     }
 
@@ -33,24 +33,24 @@ class OrphanedJobsTest extends UnitTest
 
     public function test_a_job_is_orphaned_when_its_master_is_not_alive()
     {
-        // Reserved a moment ago (within the grace window), but a dead master means
+        // Started running a moment ago (within the grace window), but a dead master means
         // the entire host is gone, so the job is orphaned immediately.
         $this->assertTrue(OrphanedJobs::matches(
-            $this->job(['reserved_at' => 1999.0]), [], ['host-a:default' => ['worker-1']], 30, 2000.0
+            $this->job(['running_at' => 1999.0]), [], ['host-a:default' => ['worker-1']], 30, 2000.0
         ));
     }
 
     public function test_a_job_is_orphaned_when_its_worker_is_gone_from_a_live_supervisor_after_grace()
     {
         $this->assertTrue(OrphanedJobs::matches(
-            $this->job(['reserved_at' => 1000.0]), ['host-a'], ['host-a:default' => ['another-worker']], 30, 2000.0
+            $this->job(['running_at' => 1000.0]), ['host-a'], ['host-a:default' => ['another-worker']], 30, 2000.0
         ));
     }
 
     public function test_a_job_is_not_orphaned_when_its_worker_is_gone_but_still_within_grace()
     {
         $this->assertFalse(OrphanedJobs::matches(
-            $this->job(['reserved_at' => 1990.0]), ['host-a'], ['host-a:default' => ['another-worker']], 30, 2000.0
+            $this->job(['running_at' => 1990.0]), ['host-a'], ['host-a:default' => ['another-worker']], 30, 2000.0
         ));
     }
 
@@ -60,7 +60,7 @@ class OrphanedJobsTest extends UnitTest
         // partial/empty) live view - we must not trust the absence and orphan a job whose
         // worker may still be processing it.
         $this->assertFalse(OrphanedJobs::matches(
-            $this->job(['reserved_at' => 1000.0]), ['host-a'], [], 30, 2000.0
+            $this->job(['running_at' => 1000.0]), ['host-a'], [], 30, 2000.0
         ));
     }
 
@@ -71,7 +71,7 @@ class OrphanedJobsTest extends UnitTest
         ));
     }
 
-    public function test_a_job_that_is_not_reserved_is_never_orphaned()
+    public function test_a_job_that_is_not_running_is_never_orphaned()
     {
         $this->assertFalse(OrphanedJobs::matches(
             $this->job(['status' => 'pending']), [], [], 30, 2000.0

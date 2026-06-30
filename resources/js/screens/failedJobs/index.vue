@@ -128,7 +128,7 @@
              * Determine if the given job has completed.
              */
             hasCompleted(job) {
-                return job.retried_by.find(retry => retry.status === 'completed');
+                return job.retried_by.find(retry => retry.status === this.JobStatus.COMPLETED);
             },
 
 
@@ -275,7 +275,7 @@
                     </td>
 
                     <td class="table-fit text-muted text-end">
-                        <span>{{ job.failed_at ? String((job.failed_at - job.reserved_at).toFixed(2))+'s' : '-' }}</span>
+                        <span>{{ job.failed_at ? String((job.failed_at - job.running_at).toFixed(2))+'s' : '-' }}</span>
                     </td>
 
                     <td class="table-fit text-muted">

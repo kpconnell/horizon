@@ -37,7 +37,7 @@ class WorkerProcess
      *
      * Regenerated on every (re)launch so it is never reused after a crash or
      * restart. It is passed to the worker via the HORIZON_WORKER_ID environment
-     * variable and stamped onto reserved jobs, so a job whose worker has died
+     * variable and stamped onto running jobs, so a job whose worker has died
      * can be detected once this identifier disappears from the supervisor's
      * published set of live workers.
      *

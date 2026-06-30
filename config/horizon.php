@@ -190,10 +190,10 @@ return [
     | Orphaned Job Detection
     |--------------------------------------------------------------------------
     |
-    | A reserved job becomes "orphaned" when the worker process that was running
+    | A running job becomes "orphaned" when the worker process that was running
     | it is no longer alive (a crash, an OOM kill, or a host going down). These
-    | values control how many seconds a job must be reserved before its worker
-    | liveness is trusted, and how often the master reconciles reserved jobs
+    | values control how many seconds a job must be running before its worker
+    | liveness is trusted, and how often the master reconciles running jobs
     | against the set of live workers.
     |
     */
@@ -201,6 +201,14 @@ return [
     'orphaned_job_grace' => env('HORIZON_ORPHANED_JOB_GRACE', 30),
 
     'orphaned_job_reconcile_interval' => env('HORIZON_ORPHANED_JOB_RECONCILE_INTERVAL', 15),
+
+    // When enabled, orphaned jobs are re-dispatched back onto their queue (after an
+    // optional delay) so the work is recovered instead of left stuck. This is opt-in
+    // because, like the queue's own retry_after, it is at-least-once: a recovered job
+    // may run again. Leave it off to only detect and surface orphaned jobs.
+    'orphaned_job_recovery' => env('HORIZON_ORPHANED_JOB_RECOVERY', false),
+
+    'orphaned_job_recovery_delay' => env('HORIZON_ORPHANED_JOB_RECOVERY_DELAY', 0),
 
     /*
     |--------------------------------------------------------------------------

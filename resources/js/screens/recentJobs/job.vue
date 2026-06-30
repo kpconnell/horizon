@@ -41,9 +41,9 @@
                     <div class="col">{{job.queue}}</div>
                 </div>
 
-                <div class="row mb-2" v-if="job.reserved_by">
+                <div class="row mb-2" v-if="job.running_by">
                     <div class="col-md-2 text-muted">Worker</div>
-                    <div class="col">{{ job.reserved_by }}<span v-if="job.worker_pid" class="text-muted"> (pid {{ job.worker_pid }})</span></div>
+                    <div class="col">{{ job.running_by }}<span v-if="job.worker_pid" class="text-muted"> (pid {{ job.worker_pid }})</span></div>
                 </div>
 
                 <div class="row mb-2">

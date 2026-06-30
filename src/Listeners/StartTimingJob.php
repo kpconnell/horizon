@@ -2,7 +2,7 @@
 
 namespace Laravel\Horizon\Listeners;
 
-use Laravel\Horizon\Events\JobReserved;
+use Laravel\Horizon\Events\JobRunning;
 use Laravel\Horizon\Stopwatch;
 
 class StartTimingJob
@@ -28,10 +28,10 @@ class StartTimingJob
     /**
      * Handle the event.
      *
-     * @param  \Laravel\Horizon\Events\JobReserved  $event
+     * @param  \Laravel\Horizon\Events\JobRunning  $event
      * @return void
      */
-    public function handle(JobReserved $event)
+    public function handle(JobRunning $event)
     {
         $this->watch->start($event->payload->id());
     }
