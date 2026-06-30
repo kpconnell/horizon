@@ -406,6 +406,11 @@ class RedisJobRepository implements JobRepository
             $this->storeJobReference($pipe, 'running_jobs', $payload);
 
             $pipe->hmset($payload->id(), $attributes);
+
+            // A running job is live work, not garbage: clear any GC expiry so its
+            // record cannot evaporate mid-flight (e.g. while orphaned during an
+            // outage). The GC clock is restarted when it leaves the running state.
+            $pipe->persist($payload->id());
         });
     }
 
@@ -433,6 +438,11 @@ class RedisJobRepository implements JobRepository
                     'running_by' => '',
                     'worker_pid' => '',
                 ]
+            );
+
+            // Back to pending - restart the GC clock that the running state cleared.
+            $pipe->expireat(
+                $payload->id(), CarbonImmutable::now()->addMinutes($this->pendingJobExpires)->getTimestamp()
             );
         });
     }
@@ -497,6 +507,11 @@ class RedisJobRepository implements JobRepository
                         'worker_pid' => '',
                     ]
                 );
+
+                // Back to pending - restart the GC clock the running state cleared.
+                $pipe->expireat(
+                    $payload->id(), CarbonImmutable::now()->addMinutes($this->pendingJobExpires)->getTimestamp()
+                );
             }
         });
     }
@@ -525,6 +540,13 @@ class RedisJobRepository implements JobRepository
 
             if ($result) {
                 $marked[] = $job['id'];
+
+                // The job has left the running state (the script cleared its index
+                // entry), so restart its GC clock - retained for the failed-job
+                // window so the orphan stays visible, then purged.
+                $this->connection()->expireat(
+                    $job['id'], CarbonImmutable::now()->addMinutes($this->failedJobExpires)->getTimestamp()
+                );
             }
         }
 
@@ -644,9 +666,13 @@ class RedisJobRepository implements JobRepository
                 '+inf'
             );
 
+            // Running jobs leave this index by transition, not by age - a long-running
+            // job is still running. Sweep only ancient ghosts (e.g. a hash lost to
+            // Redis eviction) so a genuinely running job is never dropped from orphan
+            // tracking before its worker's liveness can be checked.
             $pipe->zremrangebyscore(
                 'running_jobs',
-                CarbonImmutable::now()->subMinutes($this->pendingJobExpires)->getTimestamp() * -1,
+                CarbonImmutable::now()->subMinutes($this->failedJobExpires)->getTimestamp() * -1,
                 '+inf'
             );
 

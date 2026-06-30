@@ -3,6 +3,7 @@
 namespace Laravel\Horizon\Tests\Feature;
 
 use Exception;
+use Illuminate\Support\Facades\Redis;
 use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\Horizon;
 use Laravel\Horizon\JobPayload;
@@ -217,5 +218,28 @@ class RedisJobRepositoryTest extends IntegrationTest
 
         $this->assertSame('pending', $job->status);
         $this->assertSame('', $job->worker);
+    }
+
+    public function test_running_job_record_has_no_expiry_so_it_survives_an_outage()
+    {
+        $repository = $this->app->make(JobRepository::class);
+        $payload = new JobPayload(json_encode(['id' => 1, 'displayName' => 'foo']));
+
+        $repository->pushed('redis', 'default', $payload);
+
+        // A pending job carries the GC expiry - it may have been dispatched to a dead
+        // queue and never run, so it must not leak.
+        $this->assertGreaterThan(0, Redis::connection('horizon')->ttl($payload->id()));
+
+        $repository->running('redis', 'default', $payload, 'worker-1');
+
+        // A running job must NOT expire: if its worker dies and Horizon is down past the
+        // GC window, the record still has to be there for the orphan scan to find on
+        // restart. -1 = persistent / no expiry.
+        $this->assertSame(-1, Redis::connection('horizon')->ttl($payload->id()));
+
+        // Once it goes back to pending, the GC clock restarts.
+        $repository->released('redis', 'default', $payload);
+        $this->assertGreaterThan(0, Redis::connection('horizon')->ttl($payload->id()));
     }
 }
